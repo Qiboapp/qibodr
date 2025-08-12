@@ -1,10 +1,14 @@
 import { Stack } from "expo-router";
+import VideoProvider from "../../../context/VideoProvider";
+import CallProvider from "../../../context/CallProvider";
 
 export default function ProtectedLayout() {
     return (
-        <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="/profile-info" />
-        </Stack>
+        <VideoProvider>
+            <CallProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                </Stack>
+            </CallProvider>
+        </VideoProvider>
     )
 }
