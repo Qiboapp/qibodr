@@ -7,7 +7,6 @@ import { auth } from '../../../FirebaseConfig'
 import { signInWithEmailAndPassword } from 'firebase/auth'
 
 export default function SignIn() {
-
   const router = useRouter()
 
   const [emailAddress, setEmailAddress] = React.useState('')
@@ -17,21 +16,49 @@ export default function SignIn() {
 
   // Handle the submission of the sign-in form
   const onSignInPress = async () => {
-    console.log("hello")
+    if (!emailAddress || !password) {
+      Alert.alert('Error', 'Please fill in all fields.')
+      return
+    }
+
     setLoading(true)
     try {
-      const user = await signInWithEmailAndPassword(auth, emailAddress , password)
-      console.log("current user: ", user);
-     
+      const userCredential = await signInWithEmailAndPassword(auth, emailAddress, password)
+      // console.log("User signed in successfully: ", userCredential.user.uid)
+      
+      // Firebase auth state listener in _layout.tsx will handle the navigation
+      // No need to manually navigate here
+      
     } catch (err) {
-      console.error(JSON.stringify(err, null, 2))
-      Alert.alert('Error', 'Invalid email or password. Please try again.')
+      console.error('Sign in error:', err.code, err.message)
+      
+      let errorMessage = 'An error occurred. Please try again.'
+      
+      switch (err.code) {
+        case 'auth/user-not-found':
+          errorMessage = 'No account found with this email.'
+          break
+        case 'auth/wrong-password':
+          errorMessage = 'Incorrect password.'
+          break
+        case 'auth/invalid-email':
+          errorMessage = 'Invalid email address.'
+          break
+        case 'auth/user-disabled':
+          errorMessage = 'This account has been disabled.'
+          break
+        case 'auth/too-many-requests':
+          errorMessage = 'Too many failed attempts. Please try again later.'
+          break
+        default:
+          errorMessage = 'Invalid email or password. Please try again.'
+      }
+      
+      Alert.alert('Sign In Failed', errorMessage)
     } finally {
       setLoading(false)
     }
   }
-
-
 
   return (
     <SafeAreaView className='flex-1 bg-white'>
@@ -55,6 +82,7 @@ export default function SignIn() {
               className='w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 text-gray-900 focus:border-blue-500 focus:bg-white'
               keyboardType="email-address"
               autoComplete="email"
+              editable={!loading}
             />
           </View>
 
@@ -69,10 +97,12 @@ export default function SignIn() {
                 onChangeText={setPassword}
                 className='w-full px-4 py-3 pr-12 border border-gray-300 rounded-lg bg-gray-50 text-gray-900 focus:border-blue-500 focus:bg-white'
                 autoComplete="password"
+                editable={!loading}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(!showPassword)}
                 className='absolute right-3 top-3'
+                disabled={loading}
               >
                 <Ionicons
                   name={showPassword ? 'eye-off' : 'eye'}
@@ -86,9 +116,9 @@ export default function SignIn() {
           {/* Sign In Button */}
           <TouchableOpacity
             onPress={onSignInPress}
-            disabled={loading || !emailAddress || !password}
+            disabled={loading || !emailAddress.trim() || !password.trim()}
             className={`w-full py-3 rounded-lg mt-6 ${
-              loading || !emailAddress || !password
+              loading || !emailAddress.trim() || !password.trim()
                 ? 'bg-gray-300'
                 : 'bg-blue-600 active:bg-blue-700'
             }`}
@@ -113,7 +143,7 @@ export default function SignIn() {
         <View className='mt-8 flex-row justify-center'>
           <Text className='text-gray-600 text-base'>Don't have an account? </Text>
           <Link href="/sign-up" asChild>
-            <TouchableOpacity>
+            <TouchableOpacity disabled={loading}>
               <Text className='text-blue-600 font-medium text-base'>Sign up</Text>
             </TouchableOpacity>
           </Link>

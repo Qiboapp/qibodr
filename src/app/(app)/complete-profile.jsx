@@ -19,8 +19,9 @@ import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '../../../../FirebaseConfig'; // Adjust path as needed
-import { useAuthStore } from '../../../zustand/authStore';
+import { db, storage } from '../../../FirebaseConfig'; // Adjust path as needed
+import { useAuthStore } from '../../zustand/authStore';
+import { router } from 'expo-router';
 
 const { width, height } = Dimensions.get('window');
 
@@ -31,27 +32,28 @@ const STEPS = [
 ];
 
 const SPECIALIZATIONS = [
-  'Cardiology',
-  'Dermatology',
-  'Endocrinology',
-  'Gastroenterology',
-  'General Practice',
-  'Hematology',
-  'Infectious Disease',
-  'Internal Medicine',
-  'Neurology',
-  'Obstetrics & Gynecology',
-  'Oncology',
-  'Ophthalmology',
-  'Orthopedics',
-  'Otolaryngology',
-  'Pediatrics',
-  'Psychiatry',
-  'Pulmonology',
-  'Radiology',
-  'Surgery',
-  'Urology',
+  'Cardiologist',
+  'Dermatologist',
+  'Endocrinologist',
+  'Gastroenterologist',
+  'General Physician',
+  'Hematologist',
+  'Infectious Disease Specialist',
+  'Internal Medicine Specialist',
+  'Neurologist',
+  'Gynecologist',
+  'Oncologist',
+  'Ophthalmologist',
+  'Orthopedist',
+  'ENT Specialist',
+  'Pediatrician',
+  'Psychiatrist',
+  'Pulmonologist',
+  'Radiologist',
+  'Surgeon',
+  'Urologist',
 ];
+
 
 const CompleteProfileScreen = ({ navigation }) => {
   const user = useAuthStore(state => state.user);
@@ -228,7 +230,7 @@ const CompleteProfileScreen = ({ navigation }) => {
         gender: formData.gender,
         dateOfBirth: formData.dateOfBirth.toISOString(),
         profilePhoto: profilePhotoUrl,
-        specialization: formData.specialization,
+        specialization: formData.specialization.toLowerCase(),
         licenseNumber: formData.licenseNumber,
         experienceYears: parseInt(formData.experienceYears) || 0,
         experienceMonths: parseInt(formData.experienceMonths) || 0,
@@ -237,7 +239,6 @@ const CompleteProfileScreen = ({ navigation }) => {
         education: formData.education.filter(edu => edu.degree && edu.institute),
         licenseDocument: licenseDocumentUrl,
         hospitalIdentityDocument: hospitalIdentityDocumentUrl,
-        walletBalance: 0,
         isProfileComplete: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -250,7 +251,7 @@ const CompleteProfileScreen = ({ navigation }) => {
       setUser({ ...user, ...profileData });
 
       Alert.alert('Success!', 'Your profile has been completed successfully', [
-        { text: 'Continue', onPress: () => navigation.replace('DoctorDashboard') }
+        { text: 'Continue', onPress: () => router.replace('/') }
       ]);
 
     } catch (error) {
@@ -496,6 +497,7 @@ const CompleteProfileScreen = ({ navigation }) => {
           </View>
         </View>
       </View>
+      <View style={{height: 250}}/>
     </ScrollView>
   );
 
@@ -965,3 +967,5 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 });
+
+export default CompleteProfileScreen;
