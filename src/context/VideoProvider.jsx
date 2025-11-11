@@ -1,77 +1,42 @@
-import { View, Text, ActivityIndicator } from 'react-native'
-import React, { useEffect, useState } from 'react'
-import { StreamVideo, StreamVideoClient } from '@stream-io/video-react-native-sdk';
-import { getStreamVideoToken } from '../utils/streamTokenProvider';
-import { useAuthStore } from '../zustand/authStore';
+import { View, Text, ActivityIndicator } from "react-native";
+import React, { useEffect } from "react";
+import { StreamVideo } from "@stream-io/video-react-native-sdk";
+import { useAuthStore } from "../zustand/authStore";
+import { useVideoClientStore } from "../zustand/videoClientStore";
 
 const VideoProvider = ({ children }) => {
-    const [videoClient, setVideoClient] = useState(null);
-    const  user  = useAuthStore(state => state.user);
+  const user = useAuthStore((state) => state.user);
+  const { videoClient, initClient, isLoading } = useVideoClientStore();
 
-    // console.log("users:::", user);
+  // console.log("user:", user?.uid);
 
-    const apiKey = "rdwcwbcckh4t";
-
-    // (async() => 
-    // {
-    //    const response = await getStreamVideoToken();
-
-    //    console.log("response: ", response);
-
-    // })();
-
-    // (await getStreamVideoToken())
-
-
-    useEffect(() => {
-        if (!user) {
-            return;
-        }
-
-        const initVideoClient = async () => {
-            try {
-                const response = await getStreamVideoToken();
-                // console.log("response token: ", response?.token);
-                const streamUser = {
-                    id: user.uid, // Use the extracted ID
-                    name: user.name,
-                    image: "https://i.imgur.com/fR9Jz14.png",
-                }
-                const client = StreamVideoClient.getOrCreateInstance({ apiKey, user: streamUser, token: response.token });
-                // console.log("client: ", client);
-                setVideoClient(client);
-            } catch (error) {
-                console.log("error: ", error);
-            }
-        }
-
-        if (user) {
-            initVideoClient();
-        }
-
-        return () => {
-            if (videoClient) {
-                videoClient.disconnectUser();
-            }
-        }
-    }, [user?.uid])
-
-    // console.log("videoClient: ", videoClient);
-
-    if (!videoClient) {
-        return (
-            <View className='flex-1 justify-center items-center'>
-                <ActivityIndicator size={"large"} color={'#000'} />
-                <Text>Initializing Everything</Text>
-            </View>
-        )
+  useEffect(() => {
+    if (user) {
+      initClient(user); // 🔹 initialize only once per user
     }
+  }, [user?.uid]);
 
+  if (isLoading) {
     return (
-        <StreamVideo client={videoClient}>
-            {children}
-        </StreamVideo>
-    )
-}
+      <View className="flex-1 justify-center items-center">
+        <ActivityIndicator size="large" color="#000" />
+        <Text>Initializing Video Client...</Text>
+      </View>
+    );
+  }
 
-export default VideoProvider
+  if (!user) return <>{children}</>;
+
+  if (!videoClient) {
+    return (
+      <View className="flex-1 justify-center items-center">
+        <Text>Failed to initialize video client</Text>
+        <Text className="text-sm text-gray-500 mt-2">Please try again</Text>
+      </View>
+    );
+  }
+
+  return <StreamVideo client={videoClient}>{children}</StreamVideo>;
+};
+
+export default VideoProvider;

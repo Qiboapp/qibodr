@@ -10,6 +10,7 @@ import {
 export const setFirebaseListeners = () => {
   // Set up the background message handler
   messaging().setBackgroundMessageHandler(async (msg) => {
+    console.log("🔥 Background message received FROM FL:", msg);
     if (isFirebaseStreamVideoMessage(msg)) {
       await firebaseDataHandler(msg.data);
     } else {
@@ -27,14 +28,18 @@ export const setFirebaseListeners = () => {
   });
 
   // Optionally: set up the foreground message handler
+  // Comment out if you don't want notifications when app is in foreground
   messaging().onMessage((msg) => {
+    console.log("🔥 Fourground message received FROM FL:", msg);
     if (isFirebaseStreamVideoMessage(msg)) {
       firebaseDataHandler(msg.data);
     } else {
       // your other foreground notifications (if any)
     }
   });
-  //  Optionally: on press handlers of foreground notifications
+
+  // Optionally: on press handlers of foreground notifications
+  // Comment out if you didn't add foreground message handler above
   notifee.onForegroundEvent((event) => {
     if (isNotifeeStreamVideoEvent(event)) {
       onAndroidNotifeeEvent({ event, isBackground: false });

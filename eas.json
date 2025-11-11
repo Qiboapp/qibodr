@@ -9,9 +9,17 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal"
+      "ios": {
+        "simulator": true
+      },
+      "android": {
+        "buildType": "apk"
+      }
     },
     "production": {
+      // "android": {
+      //   "buildType": "apk" // production-ready APK
+      // },
       "autoIncrement": true
     }
   },

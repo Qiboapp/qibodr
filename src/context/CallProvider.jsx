@@ -1,55 +1,64 @@
-import { useCalls } from '@stream-io/video-react-native-sdk';
-import { router, usePathname, useSegments } from 'expo-router';
-import React, { useEffect } from 'react';
-import { Alert, Pressable, Text } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  CallingState,
+  StreamCall,
+  useCall,
+  useCallStateHooks,
+  useCalls,
+  RingingCallContent,
+} from "@stream-io/video-react-native-sdk";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { router, useSegments } from "expo-router";
+import React, { useEffect, useRef } from "react";
+import {
+  PermissionsAndroid,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const CallProvider = ({ children }) => {
-    const calls = useCalls();
-    const call = calls[0];
-    const { top } = useSafeAreaInsets();
-    // const pathname = usePathname();
-    // console.log("pathname: ", pathname);
-    const segments = useSegments();
-    // console.log("segments: ", segments);
-    const isOnCallScreen = segments[2] === 'call';
+  const calls = useCalls();
+  const call = calls?.[0];
+  const { top } = useSafeAreaInsets();
+  const segments = useSegments();
+  const isOnCallScreen = segments[2] === "incomingCall";
 
-    useEffect(() => {
-        if (!call) {
-            console.warn("CALL LEFTU");
-            return;
-        }
+  const state = call?.state?.callingState;
 
-        if(!isOnCallScreen && call.state.callingState === "ringing") {
-            router.push("/call")
-        }
+  // console.log("segments: ", segments);
 
-        console.warn("THERE IS AN ACTIVE CALL WITH ID: ", call.id);
-        Alert.alert("INCOMING CALL");
-    }, [call, isOnCallScreen]);
+  // Prevent multiple active call banners for the same call
+  const shouldShowBanner =
+    call &&
+    !isOnCallScreen &&
+    (state === CallingState.JOINED || state === CallingState.JOINING) &&
+    state !== CallingState.IDLE &&
+    state !== CallingState.OFFLINE;
 
-    // const isOnCallScreen = pathname.startsWith(`/call/`);
-
-    return (
-        <>
-            {children}
-            {call && !isOnCallScreen &&  (
-                <Pressable
-                    onPress={() => router.push(`/call`)}
-                    style={{
-                        position: 'absolute',
-                        backgroundColor: 'lightgreen',
-                        top: top + 20,
-                        padding: 10,
-                        left: 10,
-                        right: 10
-                    }}
-                >
-                    <Text>Active Call : {call?.id}</Text>
-                </Pressable>
-            )}
-        </>
-    );
+  return (
+    <>
+      {children}
+      {shouldShowBanner && (
+        <Pressable
+          onPress={() => router.push(`/incomingCall`)}
+          className="absolute bg-green-500 mx-4 rounded-xl p-4 shadow-lg w-[90%]"
+          style={{ top: top + 0 }}
+        >
+          <View className="flex-row items-center justify-between">
+            <View>
+              <Text className="text-white font-semibold">Active Call</Text>
+              <Text className="text-green-100 text-sm">
+                Tap to return • {call?.state?.custom?.name || "Doctor"}
+              </Text>
+            </View>
+            <View className="w-3 h-3 bg-white rounded-full animate-pulse" />
+          </View>
+        </Pressable>
+      )}
+    </>
+  );
 };
 
 export default CallProvider;

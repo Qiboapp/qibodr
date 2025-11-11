@@ -1,41 +1,155 @@
 import { Stack } from "expo-router";
 import VideoProvider from "../../../context/VideoProvider";
 import CallProvider from "../../../context/CallProvider";
-import { Platform } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { StatusBar } from "expo-status-bar";
-
 import { PermissionsAndroid } from "react-native";
-import { RingingCallContent, StreamCall, useCalls } from "@stream-io/video-react-native-sdk";
+import BottomSheetProvider from "../../../context/BottomSheetContext";
+import { useEffect, useRef } from "react";
+import { router } from "expo-router";
+import {
+  CallingState,
+  StreamCall,
+  useCall,
+  useCallStateHooks,
+  useCalls,
+  RingingCallContent,
+} from "@stream-io/video-react-native-sdk";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useConsultation } from "../../../hooks/useConsultation";
 
-PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+const requestNotificationPermissions = async () => {
+  if (Platform.OS === "android") {
+    try {
+      const granted = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+      );
 
-const RingingCalls = () => {
-  // collect all ringing kind of calls managed by the SDK
-  const calls = useCalls().filter((c) => c.ringing);
-  // for simplicity, we only take the first one but
-  // there could be multiple calls ringing at the same time
-  const ringingCall = calls[0];
-  if (!ringingCall) return null;
+      if (!granted) {
+        const result = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+          {
+            title: "Notification Permission",
+            message:
+              "This app needs notification access to show incoming calls",
+            buttonNeutral: "Ask Me Later",
+            buttonNegative: "Cancel",
+            buttonPositive: "OK",
+          }
+        );
+
+        if (result === PermissionsAndroid.RESULTS.GRANTED) {
+          console.log("Notification permission granted");
+        } else {
+          console.log("Notification permission denied");
+        }
+      }
+    } catch (error) {
+      console.warn("Error requesting notification permission:", error);
+    }
+  }
+};
+
+// This component handles incoming call UI - must be inside VideoProvider
+const IncomingCallHandler = () => {
+  const calls = useCalls();
+
+  // No active calls
+  if (calls.length === 0) {
+    return null;
+  }
+
+  // Get the first call (most recent)
+  const call = calls[0];
+
   return (
-    <StreamCall call={ringingCall}>
-      <SafeAreaView style={StyleSheet.absoluteFill}>
-        <RingingCallContent />
-      </SafeAreaView>
+    <StreamCall call={call}>
+      <CallUI />
     </StreamCall>
   );
 };
 
+const CallUI = () => {
+  const call = useCall();
+  const { useCallCallingState } = useCallStateHooks();
+  const callingState = useCallCallingState();
+  const hasNavigated = useRef(false);
+
+  if (!call) return null;
+
+  // Check if this is an incoming call (not created by current user)
+  const isIncomingCall = call.data?.created_by.id !== call.currentUserId;
+
+  // 🔹 Navigate when callingState changes
+  useEffect(() => {
+    // if (
+    //   (callingState === CallingState.JOINED ||
+    //     callingState === CallingState.JOINING) &&
+    //   !hasNavigated.current
+    // ) {
+    //   hasNavigated.current = true;
+    //   console.log("📱 Navigating to call screen (state)...");
+
+    //   router.push("/incomingCall");
+
+    // }
+
+    const handleJoin = () => {
+      if (!hasNavigated.current) {
+        hasNavigated.current = true;
+        console.log("📱 Navigating to call screen (state)...");
+        router.push("/incomingCall");
+      }
+    };
+
+    call.on("call.accepted", handleJoin);
+
+    return () => {
+      // call.off("call.session_started", handleJoined);
+      call.off("call.accepted", handleJoin);
+    };
+  }, [call]);
+
+  return null;
+};
 
 export default function ProtectedLayout() {
-    return (
-        <VideoProvider>
-            <CallProvider>
-                <StatusBar style="dark" backgroundColor="#fff" />
-                <Stack screenOptions={{ headerShown: false }}>
-                </Stack>
-                <RingingCalls />
-            </CallProvider>
-        </VideoProvider>
-    )
+  const hasRequestedPermissions = useRef(false);
+
+  useEffect(() => {
+    // Request notification permissions once
+    if (!hasRequestedPermissions.current) {
+      requestNotificationPermissions();
+      hasRequestedPermissions.current = true;
+    }
+  }, []);
+
+  return (
+    <BottomSheetProvider>
+      <VideoProvider>
+        <CallProvider>
+          <StatusBar style="dark" />
+
+          {/* This handles incoming call UI overlay */}
+          <IncomingCallHandler />
+
+          {/* Main app navigation */}
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen
+              name="edit-profile"
+              options={{ animation: "slide_from_right" }}
+            />
+            <Stack.Screen
+              name="call"
+              options={{
+                animation: "slide_from_bottom",
+                presentation: "fullScreenModal",
+              }}
+            />
+          </Stack>
+        </CallProvider>
+      </VideoProvider>
+    </BottomSheetProvider>
+  );
 }

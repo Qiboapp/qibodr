@@ -1,7 +1,10 @@
 import "expo-router/entry";
-import { setPushConfig } from "src/utils/setPushConfig";
-import { setFirebaseListeners } from "src/utils/setFirebaseListeners";
+import { setPushConfig } from "./src/utils/setPushConfig";
+import { setNotifeeListeners } from "./src/utils/setNotifeeListeners";
+import { setPushMessageListeners } from "./src/utils/setPushMessageHandlers";
+import { setFirebaseListeners } from "./src/utils/setFirebaseListeners.android";
 
-// Initialize configurations immediately after expo-router entry
 setPushConfig(); // Set push config
-setFirebaseListeners(); 
+setFirebaseListeners(); // Set the firebase listeners
+// setNotifeeListeners();
+// setPushMessageListeners();

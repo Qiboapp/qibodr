@@ -1,381 +1,610 @@
-import React from 'react';
-import { View, Text, Image, ScrollView, TouchableOpacity } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { useAuthStore } from '../../../../zustand/authStore';
-import { auth } from '../../../../../FirebaseConfig';
+import React, { useEffect, useState, useCallback, useMemo } from "react";
+import {
+  View,
+  Text,
+  Image,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Linking,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useAuthStore } from "../../../../zustand/authStore";
+import { auth, db } from "../../../../../FirebaseConfig";
+import { Link, router, useFocusEffect } from "expo-router";
+import {
+  doc,
+  getDoc,
+  collection,
+  query,
+  where,
+  getDocs,
+  orderBy,
+  limit,
+  updateDoc,
+  serverTimestamp,
+} from "firebase/firestore";
+import { RefreshControl } from "react-native-gesture-handler";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 const Profile = () => {
-  // Replace this with your actual user data from useAuthStore
-  const user = useAuthStore(state => state.user);
-  
-  // Mock user data based on your Firebase schema
-//   const user = {
-//     "createdAt": {"nanoseconds": 508000000, "seconds": 1754780905, "type": "firestore/timestamp/1.0"}, 
-//     "currentHospitalName": "AMCH", 
-//     "dateOfBirth": "2001-03-28T22:59:00.000Z", 
-//     "education": [{"degree": "MBBS", "institute": "GMCH", "year": "2023"}], 
-//     "email": "bishaldoctor1@gmail.com", 
-//     "emailVerified": false, 
-//     "experienceMonths": 2, 
-//     "experienceYears": 1, 
-//     "gender": "male", 
-//     "isProfileComplete": true, 
-//     "licenseNumber": "INAS123098", 
-//     "name": "Bishal Thakuria", 
-//     "phone": "9101147348", 
-//     "profilePhoto": "https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=400&h=400&fit=crop&crop=face",
-//     "registrationCouncil": "AES", 
-//     "role": "doctor", 
-//     "specialization": "Cardiology", 
-//     "uid": "MzOuGwwYbgOn2X2y2toieJy1fU43"
-//   };
+  const user = useAuthStore((state) => state.user);
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [consultations, setConsultations] = useState([]);
+  const [indexError, setIndexError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const removeUser = useAuthStore((state) => state.removeUser);
+  const [signingOut, setSigningOut] = useState(false);
 
-  // Mock statistics (you can replace with real data from your backend)
-  const mockStats = {
-    totalEarnings: 45780,
-    monthlyEarnings: 12450,
-    totalConsultations: 324,
-    monthlyConsultations: 89,
-    rating: 4.8,
-    reviewCount: 156,
-    weeklyConsultations: [12, 18, 15, 22, 19, 25, 16], // Last 7 days
-    availabilityStatus: 'Available'
-  };
-  
-  const formatCurrency = (amount) => {
-    return `₹${amount.toLocaleString('en-IN')}`;
-  };
+  // Memoize user ID to prevent unnecessary re-renders
+  const userId = user?.uid;
 
-  const renderStatCard = (title, value, icon, subtitle = null, color = '#015FFF') => (
-    <View style={styles.statCard}>
-      <View style={styles.statHeader}>
-        <View style={[styles.iconContainer, { backgroundColor: color + '20' }]}>
-          <Ionicons name={icon} size={20} color={color} />
-        </View>
-        <Text style={styles.statTitle}>{title}</Text>
-      </View>
-      <Text style={styles.statValue}>{value}</Text>
-      {subtitle && <Text style={styles.statSubtitle}>{subtitle}</Text>}
-    </View>
+  const processConsultations = useCallback(
+    async (querySnapshot, userData) => {
+      const consultationsData = [];
+      let totalEarnings = 0;
+      let monthlyEarnings = 0;
+
+      const currentMonth = new Date().getMonth();
+      const currentYear = new Date().getFullYear();
+
+      querySnapshot.forEach((doc) => {
+        const consultation = { id: doc.id, ...doc.data() };
+        consultationsData.push(consultation);
+
+        // Calculate earnings
+        if (
+          consultation.status === "completed" &&
+          consultation.finalAmountCharged
+        ) {
+          totalEarnings += consultation.finalAmountCharged;
+
+          // Check if consultation was this month
+          if (consultation.endedAt) {
+            const endDate = consultation.endedAt.toDate();
+            if (
+              endDate.getMonth() === currentMonth &&
+              endDate.getFullYear() === currentYear
+            ) {
+              monthlyEarnings += consultation.finalAmountCharged;
+            }
+          }
+        }
+      });
+
+      // Sort consultations by date if we didn't get them pre-sorted
+      if (indexError) {
+        consultationsData.sort((a, b) => {
+          const dateA = a.createdAt?.toDate() || new Date(0);
+          const dateB = b.createdAt?.toDate() || new Date(0);
+          return dateB - dateA;
+        });
+      }
+
+      // Calculate weekly consultations
+      const weeklyConsultations = [0, 0, 0, 0, 0, 0, 0]; // Sunday to Saturday
+      const oneWeekAgo = new Date();
+      oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
+
+      consultationsData.forEach((consultation) => {
+        if (consultation.endedAt) {
+          const endDate = consultation.endedAt.toDate();
+          if (endDate > oneWeekAgo && consultation.status === "completed") {
+            const dayOfWeek = endDate.getDay(); // 0 = Sunday, 6 = Saturday
+            weeklyConsultations[dayOfWeek]++;
+          }
+        }
+      });
+
+      // Calculate rating (you might want to fetch this from a reviews collection)
+      const rating = userData.averageRating || 3.5;
+      const reviewCount =
+        userData.reviewCount ||
+        consultationsData.filter((c) => c.isRated === true).length;
+
+      const newStats = {
+        totalEarnings,
+        monthlyEarnings,
+        totalConsultations: consultationsData.filter(
+          (c) => c.status === "completed"
+        ).length,
+        monthlyConsultations: consultationsData.filter((c) => {
+          if (c.endedAt && c.status === "completed") {
+            const endDate = c.endedAt.toDate();
+            return (
+              endDate.getMonth() === currentMonth &&
+              endDate.getFullYear() === currentYear
+            );
+          }
+          return false;
+        }).length,
+        rating,
+        reviewCount,
+        weeklyConsultations,
+        availabilityStatus: userData.availabilityStatus || "Available",
+      };
+
+      setStats(newStats);
+      setConsultations(consultationsData);
+    },
+    [indexError]
   );
 
-  const renderWeeklyChart = () => (
-    <View style={styles.chartContainer}>
-      <Text style={styles.chartTitle}>Weekly Consultations</Text>
-      <View style={styles.chart}>
-        {mockStats.weeklyConsultations.map((value, index) => (
-          <View key={index} style={styles.chartBar}>
-            <View 
-              style={[
-                styles.bar, 
-                { 
-                  height: (value / Math.max(...mockStats.weeklyConsultations)) * 60,
-                  backgroundColor: index === 6 ? '#015FFF' : '#e5e5e5'
-                }
-              ]} 
-            />
-            <Text style={styles.barLabel}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'][index]}</Text>
+  const fetchUserStats = useCallback(
+    async (isRefreshing = false) => {
+      if (!userId) return;
+
+      try {
+        if (!isRefreshing) {
+          setLoading(true);
+        }
+        setIndexError(false);
+
+        // Fetch user's detailed data
+        const userDocRef = doc(db, "users", userId);
+        const userDoc = await getDoc(userDocRef);
+        const userData = userDoc.exists() ? userDoc.data() : {};
+
+        // First try the efficient query with ordering
+        try {
+          // Fetch consultation data with efficient query
+          const consultationsRef = collection(db, "consultations");
+          const q = query(
+            consultationsRef,
+            where("doctorId", "==", userId),
+            orderBy("createdAt", "desc"),
+            limit(100)
+          );
+
+          const querySnapshot = await getDocs(q);
+          await processConsultations(querySnapshot, userData);
+        } catch (error) {
+          if (error.code === "failed-precondition") {
+            console.log("Index not available, using alternative query");
+            setIndexError(true);
+
+            // Fallback: Query without ordering (less efficient but works without index)
+            const consultationsRef = collection(db, "consultations");
+            const q = query(
+              consultationsRef,
+              where("doctorId", "==", userId),
+              limit(100)
+            );
+
+            const querySnapshot = await getDocs(q);
+            await processConsultations(querySnapshot, userData);
+          } else {
+            throw error;
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching user stats:", error);
+      } finally {
+        setLoading(false);
+        if (isRefreshing) {
+          setRefreshing(false);
+        }
+      }
+    },
+    [userId, processConsultations]
+  );
+
+  // Use useFocusEffect instead of useEffect for better performance
+  // This will only run when the screen comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      if (userId) {
+        fetchUserStats();
+      }
+    }, [userId, fetchUserStats])
+  );
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchUserStats(true);
+  }, [fetchUserStats]);
+
+  const formatCurrency = useCallback((amount) => {
+    return `₹${amount?.toLocaleString("en-IN") || "0"}`;
+  }, []);
+
+  const renderStatCard = useCallback(
+    (title, value, icon, subtitle = null, color = "#015FFF") => (
+      <View style={styles.statCard} key={title}>
+        <View style={styles.statHeader}>
+          <View
+            style={[styles.iconContainer, { backgroundColor: color + "20" }]}
+          >
+            <Ionicons name={icon} size={20} color={color} />
           </View>
-        ))}
+          <Text style={styles.statTitle}>{title}</Text>
+        </View>
+        <Text style={styles.statValue}>{value}</Text>
+        {subtitle && <Text style={styles.statSubtitle}>{subtitle}</Text>}
       </View>
-    </View>
+    ),
+    []
   );
 
-  const handleSignOut = async () => {
+  const renderWeeklyChart = useCallback(
+    () => (
+      <View style={styles.chartContainer}>
+        <Text style={styles.chartTitle}>Weekly Consultations</Text>
+        <View style={styles.chart}>
+          {stats?.weeklyConsultations?.map((value, index) => (
+            <View key={index} style={styles.chartBar}>
+              <View
+                style={[
+                  styles.bar,
+                  {
+                    height:
+                      (value / Math.max(...stats.weeklyConsultations, 1)) * 60,
+                    backgroundColor:
+                      index === new Date().getDay() ? "#015FFF" : "#e5e5e5",
+                  },
+                ]}
+              />
+              <Text style={styles.barLabel}>
+                {["S", "M", "T", "W", "T", "F", "S"][index]}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </View>
+    ),
+    [stats?.weeklyConsultations]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    const currentUserId = userId || auth?.currentUser?.uid;
+    setSigningOut(true);
+
     try {
-      // If using Firebase Auth in Expo, ensure you use modular API
-      // await signOut(auth);
+      if (currentUserId && !!user.isAvailable) {
+        // Update the isAvailable flag to false before signing out
+        const userRef = doc(db, "users", currentUserId);
+        await updateDoc(userRef, {
+          isAvailable: false,
+          isOnCall: false,
+          lastOnline: serverTimestamp(),
+        });
+        console.log("✅ User availability set to false before sign out");
+      }
 
+      // Now sign out
       await auth.signOut();
-    //   console.log('User signed out!');
+      removeUser();
     } catch (error) {
-      console.error('Error signing out:', error);
+      console.error("Error signing out:", error);
+    } finally {
+      setSigningOut(false);
     }
-  };
+  }, [userId]);
 
+  // Early return for loading state
+  if (!userId) {
+    return (
+      <SafeAreaView className="flex-1 bg-white">
+        <View
+          style={[
+            styles.container,
+            { justifyContent: "center", alignItems: "center" },
+          ]}
+        >
+          <Text>No user data available</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* Header */}
+    <SafeAreaView className="flex-1 bg-white">
       <View style={styles.header}>
-        <Text className='text-3xl font-bold text-gray-500'>Profile</Text>
-        <TouchableOpacity style={styles.settingsButton}>
+        <Text className="text-3xl font-bold text-gray-500">Profile</Text>
+        <TouchableOpacity
+          onPress={() => router.push("/edit-profile")}
+          style={styles.settingsButton}
+        >
           <Ionicons name="settings-outline" size={24} color="#666" />
         </TouchableOpacity>
       </View>
 
-      {/* Profile Section */}
-      <View style={styles.profileSection}>
-        <View style={styles.profileImageContainer}>
-          <Image 
-            source={{ uri: user.profilePhoto || 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=400&h=400&fit=crop&crop=face' }} 
-            style={styles.profileImage}
-          />
-          <View style={[styles.statusIndicator, { backgroundColor: '#22c55e' }]} />
-        </View>
-        
-        <View style={styles.profileInfo}>
-          <Text style={styles.userName}>{user.name}</Text>
-          <Text style={styles.userEmail}>{user.email}</Text>
-          <Text style={styles.specialization}>{user.specialization}</Text>
-          <Text style={styles.hospital}>{user.currentHospitalName}</Text>
-        </View>
-
-        <View style={styles.experienceContainer}>
-          <Text style={styles.experienceText}>
-            {user.experienceYears}y {user.experienceMonths}m Experience
-          </Text>
-          <View style={styles.ratingContainer}>
-            <Ionicons name="star" size={16} color="#015FFF" />
-            <Text style={styles.ratingText}>{mockStats.rating}</Text>
-            <Text style={styles.reviewCount}>({mockStats.reviewCount} reviews)</Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Stats Grid */}
-      <View style={styles.statsGrid}>
-        <View style={styles.statsRow}>
-          {renderStatCard(
-            'Total Earnings', 
-            formatCurrency(mockStats.totalEarnings), 
-            'wallet-outline',
-            'All time',
-            '#015FFF'
-          )}
-          {renderStatCard(
-            'This Month', 
-            formatCurrency(mockStats.monthlyEarnings), 
-            'trending-up-outline',
-            'Monthly earnings',
-            '#009900'
-          )}
-        </View>
-        
-        <View style={styles.statsRow}>
-          {renderStatCard(
-            'Consultations', 
-            mockStats.totalConsultations.toString(), 
-            'people-outline',
-            'Total patients',
-            '#f97316'
-          )}
-          {renderStatCard(
-            'This Month', 
-            mockStats.monthlyConsultations.toString(), 
-            'calendar-outline',
-            'Monthly consultations',
-            '#6b7280'
-          )}
-        </View>
-      </View>
-
-      {/* Weekly Chart */}
-      {renderWeeklyChart()}
-
-      {/* Quick Actions */}
-      <View style={styles.quickActions}>
-        <Text style={styles.sectionTitle}>Quick Actions</Text>
-        
-        <TouchableOpacity style={styles.actionItem}>
-          <View style={styles.actionIcon}>
-            <Ionicons name="calendar-outline" size={20} color="#015FFF" />
-          </View>
-          <View style={styles.actionContent}>
-            <Text style={styles.actionTitle}>Schedule Management</Text>
-            <Text style={styles.actionSubtitle}>Manage your availability</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#ccc" />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.actionItem}>
-          <View style={styles.actionIcon}>
-            <Ionicons name="document-text-outline" size={20} color="#015FFF" />
-          </View>
-          <View style={styles.actionContent}>
-            <Text style={styles.actionTitle}>Medical Records</Text>
-            <Text style={styles.actionSubtitle}>View patient history</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#ccc" />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.actionItem}>
-          <View style={styles.actionIcon}>
-            <Ionicons name="card-outline" size={20} color="#015FFF" />
-          </View>
-          <View style={styles.actionContent}>
-            <Text style={styles.actionTitle}>Earnings Report</Text>
-            <Text style={styles.actionSubtitle}>Detailed financial report</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#ccc" />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.actionItem}>
-          <View style={styles.actionIcon}>
-            <Ionicons name="person-outline" size={20} color="#015FFF" />
-          </View>
-          <View style={styles.actionContent}>
-            <Text style={styles.actionTitle}>Edit Profile</Text>
-            <Text style={styles.actionSubtitle}>Update your information</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#ccc" />
-        </TouchableOpacity>
-      </View>
-
-      {/* Logout Button */}
-      <View style={styles.logoutContainer}>
-        {/* <Text style={styles.sectionTitle}>Login</Text> */}
-        <TouchableOpacity 
-          style={styles.logoutButton}
-          onPress={() => {
-            // Add your logout logic here
-            // Example: useAuthStore.getState().logout();
-            // console.log('Logging out...');
-            handleSignOut();
-          }}
+      {loading ? (
+        <View
+          style={[
+            styles.container,
+            { justifyContent: "center", alignItems: "center" },
+          ]}
         >
-          <Ionicons name="log-out-outline" size={20} color="#ef4444" />
-          <Text style={styles.logoutText}>Logout</Text>
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+          <ActivityIndicator size="large" color="#015FFF" />
+          <Text style={{ marginTop: 16 }}>Loading profile data...</Text>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.container}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          }
+        >
+          {/* Profile Section */}
+          <View style={styles.profileSection}>
+            {user?.profilePhoto ? (
+              <View style={styles.profileImageContainer}>
+                <Image
+                  source={{ uri: user?.profilePhoto }}
+                  style={styles.profileImage}
+                />
+                <View
+                  style={[
+                    styles.statusIndicator,
+                    { backgroundColor: "#22c55e" },
+                  ]}
+                />
+              </View>
+            ) : (
+              <View style={styles.profileImageContainer}>
+                <View
+                  style={[
+                    { justifyContent: "center", alignItems: "center" },
+                    styles.profileImage,
+                  ]}
+                >
+                  <Text
+                    style={{ fontSize: 30, fontWeight: 800, color: "#000" }}
+                  >
+                    {user?.name?.[0]?.toUpperCase() || "U"}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.statusIndicator,
+                    { backgroundColor: "#22c55e" },
+                  ]}
+                />
+              </View>
+            )}
+
+            <View style={styles.profileInfo}>
+              <Text style={styles.userName}>{user?.name || "User"}</Text>
+              <Text style={styles.userEmail}>{user?.email}</Text>
+              <Text style={styles.specialization}>{user?.specialization}</Text>
+              <Text style={styles.hospital}>{user?.currentHospitalName}</Text>
+            </View>
+
+            <View style={styles.experienceContainer}>
+              <Text style={styles.experienceText}>
+                {user?.experienceYears || 0}y {user?.experienceMonths || 0}m
+                Experience
+              </Text>
+              <View style={styles.ratingContainer}>
+                <Ionicons name="star" size={16} color="#015FFF" />
+                <Text style={styles.ratingText}>{stats?.rating || 0}</Text>
+                <Text style={styles.reviewCount}>
+                  ({stats?.reviewCount || 0} reviews)
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Stats Grid */}
+          {stats && (
+            <View style={styles.statsGrid}>
+              <View style={styles.statsRow}>
+                {renderStatCard(
+                  "Total Earnings",
+                  formatCurrency(user.walletBalance),
+                  "wallet-outline",
+                  "All time",
+                  "#015FFF"
+                )}
+                {renderStatCard(
+                  "This Month",
+                  formatCurrency(stats.monthlyEarnings),
+                  "trending-up-outline",
+                  "Monthly earnings",
+                  "#009900"
+                )}
+              </View>
+
+              <View style={styles.statsRow}>
+                {renderStatCard(
+                  "Consultations",
+                  stats.totalConsultations.toString(),
+                  "people-outline",
+                  "Total patients",
+                  "#f97316"
+                )}
+                {renderStatCard(
+                  "This Month",
+                  stats.monthlyConsultations.toString(),
+                  "calendar-outline",
+                  "Monthly consultations",
+                  "#6b7280"
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* Weekly Chart */}
+          {stats && renderWeeklyChart()}
+
+          {/* Quick Actions */}
+          <View style={styles.quickActions}>
+            <Text style={styles.sectionTitle}>Quick Actions</Text>
+
+            <Link href={"/edit-profile"} prefetch asChild>
+              <TouchableOpacity style={styles.actionItem}>
+                <View style={styles.actionIcon}>
+                  <Ionicons name="person-outline" size={20} color="#015FFF" />
+                </View>
+                <View style={styles.actionContent}>
+                  <Text style={styles.actionTitle}>Edit Profile</Text>
+                  <Text style={styles.actionSubtitle}>
+                    Update your information
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#ccc" />
+              </TouchableOpacity>
+            </Link>
+          </View>
+
+          {/* Logout Button */}
+          <View style={styles.logoutContainer}>
+            <TouchableOpacity
+              style={styles.logoutButton}
+              onPress={handleSignOut}
+              disabled={signingOut}
+            >
+              <Ionicons name="log-out-outline" size={20} color="#ef4444" />
+              <Text style={styles.logoutText}>
+                {signingOut ? "Logging Out..." : "Logout"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <View className="h-[100px]" />
+        </ScrollView>
+      )}
+    </SafeAreaView>
   );
 };
 
+// Keep the same styles object as before
 const styles = {
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: "#ffffff",
   },
   header: {
-    paddingTop: 60,
     paddingHorizontal: 20,
-    paddingBottom: 20,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    paddingBottom: 10,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   settingsButton: {
     padding: 8,
   },
   profileSection: {
     paddingHorizontal: 20,
-    alignItems: 'center',
+    alignItems: "center",
     marginBottom: 30,
   },
   profileImageContainer: {
-    position: 'relative',
+    position: "relative",
     marginBottom: 16,
   },
   profileImage: {
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: "#f3f4f6",
   },
   statusIndicator: {
-    position: 'absolute',
+    position: "absolute",
     bottom: 5,
     right: 5,
     width: 20,
     height: 20,
     borderRadius: 10,
     borderWidth: 3,
-    borderColor: '#ffffff',
+    borderColor: "#ffffff",
   },
   profileInfo: {
-    alignItems: 'center',
+    alignItems: "center",
     marginBottom: 16,
   },
   userName: {
     fontSize: 24,
-    fontWeight: '700',
-    color: '#111827',
+    fontWeight: "700",
+    color: "#111827",
     marginBottom: 4,
   },
   userEmail: {
     fontSize: 14,
-    color: '#6b7280',
+    color: "#6b7280",
     marginBottom: 8,
   },
   specialization: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#015FFF',
+    fontWeight: "600",
+    color: "#015FFF",
     marginBottom: 4,
   },
   hospital: {
     fontSize: 14,
-    color: '#374151',
+    color: "#374151",
   },
   experienceContainer: {
-    alignItems: 'center',
+    alignItems: "center",
   },
   experienceText: {
     fontSize: 14,
-    color: '#6b7280',
+    color: "#6b7280",
     marginBottom: 8,
   },
   ratingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
   },
   ratingText: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
+    fontWeight: "600",
+    color: "#111827",
     marginLeft: 4,
     marginRight: 8,
   },
   reviewCount: {
     fontSize: 14,
-    color: '#6b7280',
+    color: "#6b7280",
   },
   statsGrid: {
     paddingHorizontal: 20,
     marginBottom: 30,
   },
   statsRow: {
-    flexDirection: 'row',
+    flexDirection: "row",
     marginBottom: 16,
     gap: 16,
   },
   statCard: {
     flex: 1,
-    backgroundColor: '#f9fafb',
+    backgroundColor: "#f9fafb",
     padding: 16,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: "#e5e7eb",
   },
   statHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     marginBottom: 12,
   },
   iconContainer: {
     width: 32,
     height: 32,
     borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     marginRight: 8,
   },
   statTitle: {
     fontSize: 12,
-    color: '#6b7280',
-    fontWeight: '500',
+    color: "#6b7280",
+    fontWeight: "500",
     flex: 1,
   },
   statValue: {
     fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
+    fontWeight: "700",
+    color: "#111827",
     marginBottom: 4,
   },
   statSubtitle: {
     fontSize: 11,
-    color: '#9ca3af',
+    color: "#9ca3af",
   },
   chartContainer: {
     paddingHorizontal: 20,
@@ -383,30 +612,30 @@ const styles = {
   },
   chartTitle: {
     fontSize: 18,
-    fontWeight: '600',
-    color: '#111827',
+    fontWeight: "600",
+    color: "#111827",
     marginBottom: 16,
   },
   chart: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
     height: 80,
     paddingHorizontal: 10,
   },
   chartBar: {
-    alignItems: 'center',
+    alignItems: "center",
     flex: 1,
   },
   bar: {
     width: 20,
-    backgroundColor: '#e5e5e5',
+    backgroundColor: "#e5e5e5",
     borderRadius: 2,
     marginBottom: 8,
   },
   barLabel: {
     fontSize: 12,
-    color: '#6b7280',
+    color: "#6b7280",
   },
   quickActions: {
     paddingHorizontal: 20,
@@ -414,24 +643,24 @@ const styles = {
   },
   sectionTitle: {
     fontSize: 18,
-    fontWeight: '600',
-    color: '#111827',
+    fontWeight: "600",
+    color: "#111827",
     marginBottom: 16,
   },
   actionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#f3f4f6',
+    borderBottomColor: "#f3f4f6",
   },
   actionIcon: {
     width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: '#015FFF' + '10',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: "#015FFF" + "10",
+    alignItems: "center",
+    justifyContent: "center",
     marginRight: 16,
   },
   actionContent: {
@@ -439,13 +668,13 @@ const styles = {
   },
   actionTitle: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
+    fontWeight: "600",
+    color: "#111827",
     marginBottom: 2,
   },
   actionSubtitle: {
     fontSize: 14,
-    color: '#6b7280',
+    color: "#6b7280",
   },
   logoutContainer: {
     paddingHorizontal: 20,
@@ -453,20 +682,20 @@ const styles = {
     marginTop: 20,
   },
   logoutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#fef2f2',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#fef2f2",
     paddingVertical: 16,
     paddingHorizontal: 24,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#fecaca',
+    borderColor: "#fecaca",
   },
   logoutText: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#ef4444',
+    fontWeight: "600",
+    color: "#ef4444",
     marginLeft: 8,
   },
 };
