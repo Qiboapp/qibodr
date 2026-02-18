@@ -17,6 +17,7 @@ import {
 } from "@stream-io/video-react-native-sdk";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useConsultation } from "../../../hooks/useConsultation";
+import * as Notifications from "expo-notifications";
 
 const requestNotificationPermissions = async () => {
   if (Platform.OS === "android") {
@@ -46,6 +47,20 @@ const requestNotificationPermissions = async () => {
       }
     } catch (error) {
       console.warn("Error requesting notification permission:", error);
+    }
+  } else if (Platform.OS === "ios") {
+    const { status } = await Notifications.requestPermissionsAsync({
+      ios: {
+        allowAlert: true,
+        allowBadge: true,
+        allowSound: true,
+      },
+    });
+
+    if (status === "granted") {
+      console.log("iOS notification permission granted");
+    } else {
+      console.log("iOS notification permission denied");
     }
   }
 };
@@ -121,6 +136,23 @@ export default function ProtectedLayout() {
     if (!hasRequestedPermissions.current) {
       requestNotificationPermissions();
       hasRequestedPermissions.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === "ios") {
+      const subscription = Notifications.addNotificationReceivedListener(
+        (notification) => {
+          if (isExpoNotificationStreamVideoEvent(notification)) {
+            oniOSExpoNotificationEvent(notification);
+          } else {
+            // your other notifications (if any)
+          }
+        }
+      );
+      return () => {
+        subscription.remove();
+      };
     }
   }, []);
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -8,6 +8,11 @@ import {
   Image,
   Alert,
   ActivityIndicator,
+  Modal,
+  Platform,
+  KeyboardAvoidingView,
+  TouchableWithoutFeedback,
+  Keyboard,
 } from "react-native";
 import { TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -55,6 +60,12 @@ const EditProfileScreen = () => {
   const [showSpecModal, setShowSpecModal] = useState(false);
   const [showAccountTypeModal, setShowAccountTypeModal] = useState(false);
 
+  // Ref to track modal visibility and prevent multiple openings
+  const modalRef = useRef({
+    specModalVisible: false,
+    accountModalVisible: false,
+  });
+
   const initialUserData = useMemo(
     () => ({
       name: user?.name || "",
@@ -81,7 +92,7 @@ const EditProfileScreen = () => {
       },
     }),
     [user?.uid]
-  ); // Only depend on user ID, not the entire user object
+  );
 
   const [formData, setFormData] = useState(initialUserData);
 
@@ -119,6 +130,47 @@ const EditProfileScreen = () => {
       updatedEducation.splice(index, 1);
       setFormData((prev) => ({ ...prev, education: updatedEducation }));
     }
+  };
+
+  // Safe modal open handlers
+  const handleOpenSpecModal = () => {
+    if (
+      !modalRef.current.accountModalVisible &&
+      !modalRef.current.specModalVisible
+    ) {
+      modalRef.current.specModalVisible = true;
+      setShowSpecModal(true);
+    }
+  };
+
+  const handleOpenAccountTypeModal = () => {
+    if (
+      !modalRef.current.specModalVisible &&
+      !modalRef.current.accountModalVisible
+    ) {
+      modalRef.current.accountModalVisible = true;
+      setShowAccountTypeModal(true);
+    }
+  };
+
+  const handleCloseSpecModal = () => {
+    modalRef.current.specModalVisible = false;
+    setShowSpecModal(false);
+  };
+
+  const handleCloseAccountTypeModal = () => {
+    modalRef.current.accountModalVisible = false;
+    setShowAccountTypeModal(false);
+  };
+
+  const handleSelectSpecialization = (spec) => {
+    updateFormData("specialization", spec);
+    handleCloseSpecModal();
+  };
+
+  const handleSelectAccountType = (type) => {
+    updateBankDetails("accountType", type);
+    handleCloseAccountTypeModal();
   };
 
   const uploadImageToStorage = async (imageUri, path) => {
@@ -301,11 +353,12 @@ const EditProfileScreen = () => {
           <DateTimePicker
             value={formData.dateOfBirth}
             mode="date"
-            display="default"
+            display={Platform.OS === "ios" ? "spinner" : "default"}
             onChange={(event, date) => {
-              setShowDatePicker(false);
+              setShowDatePicker(Platform.OS === "ios");
               if (date) updateFormData("dateOfBirth", date);
             }}
+            style={Platform.OS === "ios" ? { height: 200 } : {}}
           />
         )}
 
@@ -343,7 +396,7 @@ const EditProfileScreen = () => {
       <Text style={styles.sectionTitle}>Professional Information</Text>
 
       <View style={styles.formGroup}>
-        <TouchableOpacity onPress={() => setShowSpecModal(true)}>
+        <TouchableOpacity onPress={handleOpenSpecModal}>
           <TextInput
             label="Medical Specialization *"
             value={formData.specialization}
@@ -529,7 +582,7 @@ const EditProfileScreen = () => {
           left={<TextInput.Icon icon="code-braces" />}
         />
 
-        <TouchableOpacity onPress={() => setShowAccountTypeModal(true)}>
+        <TouchableOpacity onPress={handleOpenAccountTypeModal}>
           <TextInput
             label="Account Type"
             value={formData.bankDetails.accountType}
@@ -557,129 +610,134 @@ const EditProfileScreen = () => {
     </View>
   );
 
-  const SpecializationModal = () =>
-    showSpecModal && (
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select Specialization</Text>
-            <TouchableOpacity onPress={() => setShowSpecModal(false)}>
-              <Ionicons name="close" size={24} color="#6B7280" />
-            </TouchableOpacity>
-          </View>
-          <ScrollView style={styles.modalContent}>
-            {SPECIALIZATIONS.map((spec) => (
-              <TouchableOpacity
-                key={spec}
-                style={[
-                  styles.modalItem,
-                  formData.specialization === spec && styles.modalItemSelected,
-                ]}
-                onPress={() => {
-                  updateFormData("specialization", spec);
-                  setShowSpecModal(false);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.modalItemText,
-                    formData.specialization === spec &&
-                      styles.modalItemTextSelected,
-                  ]}
-                >
-                  {spec}
-                </Text>
-                {formData.specialization === spec && (
-                  <Ionicons name="checkmark" size={20} color="#2563EB" />
-                )}
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      </View>
-    );
+  // Single Modal component that handles both types
+  const renderModal = () => {
+    const isVisible = showSpecModal || showAccountTypeModal;
+    const isSpecModal = showSpecModal;
 
-  const AccountTypeModal = () =>
-    showAccountTypeModal && (
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select Account Type</Text>
-            <TouchableOpacity onPress={() => setShowAccountTypeModal(false)}>
-              <Ionicons name="close" size={24} color="#6B7280" />
-            </TouchableOpacity>
-          </View>
-          <View style={styles.modalContent}>
-            {ACCOUNT_TYPES.map((type) => (
+    if (!isVisible) return null;
+
+    const title = isSpecModal ? "Select Specialization" : "Select Account Type";
+    const data = isSpecModal ? SPECIALIZATIONS : ACCOUNT_TYPES;
+    const selectedValue = isSpecModal
+      ? formData.specialization
+      : formData.bankDetails.accountType;
+    const onSelect = isSpecModal
+      ? handleSelectSpecialization
+      : handleSelectAccountType;
+    const onClose = isSpecModal
+      ? handleCloseSpecModal
+      : handleCloseAccountTypeModal;
+
+    return (
+      <Modal
+        visible={isVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={onClose}
+        hardwareAccelerated={true}
+        statusBarTranslucent={true}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{title}</Text>
               <TouchableOpacity
-                key={type}
-                style={[
-                  styles.modalItem,
-                  formData.bankDetails.accountType === type &&
-                    styles.modalItemSelected,
-                ]}
-                onPress={() => {
-                  updateBankDetails("accountType", type);
-                  setShowAccountTypeModal(false);
-                }}
+                onPress={onClose}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <Text
-                  style={[
-                    styles.modalItemText,
-                    formData.bankDetails.accountType === type &&
-                      styles.modalItemTextSelected,
-                  ]}
-                >
-                  {type}
-                </Text>
-                {formData.bankDetails.accountType === type && (
-                  <Ionicons name="checkmark" size={20} color="#2563EB" />
-                )}
+                <Ionicons name="close" size={24} color="#6B7280" />
               </TouchableOpacity>
-            ))}
+            </View>
+            <ScrollView
+              style={styles.modalContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {data.map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  style={[
+                    styles.modalItem,
+                    selectedValue === item && styles.modalItemSelected,
+                  ]}
+                  onPress={() => onSelect(item)}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.modalItemText,
+                      selectedValue === item && styles.modalItemTextSelected,
+                    ]}
+                  >
+                    {item}
+                  </Text>
+                  {selectedValue === item && (
+                    <Ionicons name="checkmark" size={20} color="#2563EB" />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
           </View>
         </View>
-      </View>
+      </Modal>
     );
+  };
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="chevron-back" size={24} color="#111827" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Profile</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons name="chevron-back" size={24} color="#111827" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Edit Profile</Text>
+          <View style={{ width: 24 }} />
+        </View>
 
-      {/* Content */}
-      <ScrollView style={styles.content}>
-        {renderPersonalInfo()}
-        {renderProfessionalInfo()}
-        {renderBankDetails()}
-      </ScrollView>
-
-      {/* Save Button */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity
-          onPress={submitProfile}
-          style={[
-            styles.saveButton,
-            (!validateForm() || loading) && styles.saveButtonDisabled,
-          ]}
-          disabled={!validateForm() || loading}
+        {/* Content */}
+        <ScrollView
+          style={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.saveButtonText}>Save Changes</Text>
-          )}
-        </TouchableOpacity>
-      </View>
+          {renderPersonalInfo()}
+          {renderProfessionalInfo()}
+          {renderBankDetails()}
 
-      <SpecializationModal />
-      <AccountTypeModal />
+          {/* Spacer for bottom button */}
+          <View style={{ height: 100 }} />
+        </ScrollView>
+
+        {/* Save Button */}
+        <View style={styles.bottomNav}>
+          <TouchableOpacity
+            onPress={submitProfile}
+            style={[
+              styles.saveButton,
+              (!validateForm() || loading) && styles.saveButtonDisabled,
+            ]}
+            disabled={!validateForm() || loading}
+            activeOpacity={0.8}
+          >
+            {loading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.saveButtonText}>Save Changes</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Render single modal */}
+        {renderModal()}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
@@ -691,6 +749,7 @@ const inputTheme = {
     onSurface: "#111827",
     surface: "#F9FAFB",
   },
+  roundness: 8,
 };
 
 const styles = StyleSheet.create({
@@ -706,6 +765,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: "#F3F4F6",
+    backgroundColor: "#FFFFFF",
   },
   headerTitle: {
     fontSize: 18,
@@ -745,14 +805,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderWidth: 2,
     borderColor: "#E5E7EB",
+    overflow: "hidden",
   },
   profilePhoto: {
-    width: 116,
-    height: 116,
-    borderRadius: 58,
+    width: "100%",
+    height: "100%",
+    borderRadius: 60,
   },
   photoPlaceholder: {
     alignItems: "center",
+    justifyContent: "center",
   },
   photoPlaceholderText: {
     fontSize: 12,
@@ -832,28 +894,16 @@ const styles = StyleSheet.create({
     alignSelf: "flex-end",
     padding: 8,
   },
-  divider: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginVertical: 8,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: "#E5E7EB",
-  },
-  dividerText: {
-    fontSize: 12,
-    color: "#9CA3AF",
-    marginHorizontal: 16,
-    fontWeight: "500",
-  },
   bottomNav: {
     paddingHorizontal: 20,
     paddingVertical: 16,
     backgroundColor: "#FFFFFF",
     borderTopWidth: 1,
     borderTopColor: "#F3F4F6",
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
   saveButton: {
     paddingVertical: 16,
@@ -871,21 +921,26 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   modalOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.5)",
     justifyContent: "center",
     alignItems: "center",
+    padding: 20,
   },
   modalContainer: {
     backgroundColor: "#FFFFFF",
-    margin: 20,
     borderRadius: 12,
-    maxHeight: "70%",
-    minWidth: "80%",
+    width: "100%",
+    maxWidth: 400,
+    maxHeight: "80%",
+    shadowColor: "#000",
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
   },
   modalHeader: {
     flexDirection: "row",
@@ -919,6 +974,7 @@ const styles = StyleSheet.create({
   modalItemText: {
     fontSize: 16,
     color: "#374151",
+    flex: 1,
   },
   modalItemTextSelected: {
     color: "#2563EB",

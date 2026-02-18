@@ -19,10 +19,13 @@ export default function AppLayout() {
   const setUser = useAuthStore((state) => state.setUser);
   const setLoading = useAuthStore((state) => state.setLoading);
   const isLoading = useAuthStore((state) => state.isLoading);
+  const removeUser = useAuthStore(state => state.removeUser);
 
   const [authChecked, setAuthChecked] = useState(false);
 
   const profileComplete = checkProfileComplete(user);
+
+  // console.log("USER:", user);
 
   // console.log("USER FIRST", user?.bankDetails);
 

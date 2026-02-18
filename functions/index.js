@@ -3,6 +3,8 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { StreamChat } from "stream-chat";
 import * as functions from "firebase-functions";
+import {getAuth} from "firebase-admin/auth"
+
 
 const api_key = "rdwcwbcckh4t";
 const api_secret =
@@ -42,6 +44,109 @@ export const getStreamToken = onCall(async (request) => {
     };
   } catch (error) {
     throw new HttpsError("internal", error.message);
+  }
+});
+
+// ✅ Delete User Account Function
+export const deleteUserAccount = onCall(async (request) => {
+  // Verify user is authenticated
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "User must be authenticated");
+  }
+
+  const uid = request.auth.uid;
+
+  try {
+    const db = getFirestore();
+
+    console.log(`🗑️ Starting account deletion for user: ${uid}`);
+
+    // 1. Get user data before deletion (for cleanup)
+    const userDoc = await db.collection("users").doc(uid).get();
+    if (!userDoc.exists) {
+      throw new HttpsError("not-found", "User document not found");
+    }
+    const userData = userDoc.data();
+
+    // 2. Delete/Anonymize consultations (keep for data integrity)
+    // console.log(`📋 Anonymizing consultations for user: ${uid}`);
+    // const consultationsRef = db.collection("consultations");
+    // const consultationsQuery = consultationsRef.where("doctorId", "==", uid);
+    // const consultationsSnapshot = await consultationsQuery.get();
+
+    // const batch = db.batch();
+    // consultationsSnapshot.forEach((doc) => {
+    //   // Anonymize instead of delete to maintain patient records
+    //   batch.update(doc.ref, {
+    //     doctorId: null,
+    //     doctorName: "[Deleted User]",
+    //     doctorEmail: null,
+    //     doctorPhone: null,
+    //     doctorDeleted: true,
+    //     doctorDeletedAt: admin.firestore.FieldValue.serverTimestamp(),
+    //   });
+    // });
+
+    // if (!consultationsSnapshot.empty) {
+    //   await batch.commit();
+    //   console.log(`✅ Anonymized ${consultationsSnapshot.size} consultations`);
+    // }
+
+    // 3. Delete all documents from Storage (profile photo, license, hospital ID)
+    try {
+      console.log(`🖼️ Deleting all documents for user: ${uid}`);
+      const bucket = admin.storage().bucket();
+      
+      // Delete all files in the doctors/{uid}/ folder
+      const [files] = await bucket.getFiles({
+        prefix: `doctors/${uid}/`,
+      });
+
+      if (files.length > 0) {
+        console.log(`Found ${files.length} files to delete`);
+        await Promise.all(files.map((file) => file.delete()));
+        console.log(`✅ Deleted ${files.length} files from Storage`);
+      } else {
+        console.log(`No files found in doctors/${uid}/`);
+      }
+    } catch (storageError) {
+      console.warn(`⚠️ Could not delete storage files: ${storageError.message}`);
+      // Continue with deletion even if storage deletion fails
+    }
+
+    // 4. Delete Stream Chat user
+    try {
+      console.log(`💬 Deleting Stream Chat user: ${uid}`);
+      await serverClient.deleteUser(uid, {
+        mark_messages_deleted: true,
+        hard_delete: true,
+      });
+      console.log(`✅ Stream Chat user deleted`);
+    } catch (streamError) {
+      console.warn(`⚠️ Could not delete Stream user: ${streamError.message}`);
+      // Continue with deletion even if Stream deletion fails
+    }
+
+    // 5. Delete user document from Firestore
+    console.log(`📄 Deleting user document: ${uid}`);
+    await db.collection("users").doc(uid).delete();
+    console.log(`✅ User document deleted`);
+
+    // 6. Delete Firebase Auth account
+    console.log(`🔐 Deleting Firebase Auth account: ${uid}`);
+    await getAuth().deleteUser(uid);
+    console.log(`✅ Firebase Auth account deleted`);
+
+    console.log(`🎉 Account deletion completed successfully for user: ${uid}`);
+
+    return {
+      success: true,
+      message: "Account deleted successfully",
+      deletedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    console.error(`❌ Error deleting account for user ${uid}:`, error);
+    throw new HttpsError("internal", `Failed to delete account: ${error.message}`);
   }
 });
 

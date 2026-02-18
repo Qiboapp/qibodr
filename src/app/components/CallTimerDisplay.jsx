@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { useCall, useCallStateHooks } from "@stream-io/video-react-bindings";
+import { fetchUserProfile } from "../../utils/fetchUserProfile";
 
 const formatTime = (seconds) => {
   const date = new Date(0);
@@ -12,8 +13,9 @@ const formatTime = (seconds) => {
   return `${hours !== "00" ? hours + ":" : ""}${minutes}:${seconds_str}`;
 };
 
-const CallDurationBadge = () => {
+const CallDurationBadge = ({ patientId }) => {
   const [elapsed, setElapsed] = useState("00:00");
+  const [isFree, setIsFree] = useState(false);
   const call = useCall();
   const { useCallSession } = useCallStateHooks();
   const session = useCallSession();
@@ -28,6 +30,18 @@ const CallDurationBadge = () => {
   }, [startedAt]);
 
   useEffect(() => {
+    const isFreeCall = async () => {
+      const patientProfile = await fetchUserProfile(patientId);
+      const free = !patientProfile?.isFirstCallExhausted;
+      setIsFree(free);
+    };
+
+    isFreeCall();
+  }, [patientId]);
+
+  useEffect(() => {
+    const AUTO_END_TIME = isFree ? 300 : 600;
+
     const initialElapsedSeconds = Math.max(
       0,
       (Date.now() - startedAtDate) / 1000
@@ -40,7 +54,7 @@ const CallDurationBadge = () => {
       setElapsed(formatTime(elapsedSeconds));
 
       // 🚨 Auto end call after 10 minutes
-      if (elapsedSeconds >= 600) {
+      if (elapsedSeconds >= AUTO_END_TIME) {
         clearInterval(interval); // stop timer
         console.log("⏱️ Call reached 10 minutes. Ending call...");
         call?.endCall(); // <- Stream SDK call end
@@ -49,7 +63,7 @@ const CallDurationBadge = () => {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [startedAtDate, call]);
+  }, [startedAtDate, isFree, call]);
 
   return (
     <View style={styles.container}>

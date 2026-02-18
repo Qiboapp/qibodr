@@ -166,11 +166,10 @@ export default function SignIn() {
           <TouchableOpacity
             onPress={onSignInPress}
             disabled={loading || !emailAddress || !password}
-            className={`w-full py-3 rounded-lg mt-6 ${
-              loading || !emailAddress || !password
-                ? "bg-gray-300"
-                : "bg-blue-600 active:bg-blue-700"
-            }`}
+            className={`w-full py-3 rounded-lg mt-6 ${loading || !emailAddress || !password
+              ? "bg-gray-300"
+              : "bg-blue-600 active:bg-blue-700"
+              }`}
           >
             <Text className="text-white text-center font-semibold text-base">
               {loading ? "Signing in..." : "Sign In"}
@@ -193,7 +192,7 @@ export default function SignIn() {
           <Text className="text-gray-600 text-base">
             Don't have an account?{" "}
           </Text>
-          <Link href="/sign-up" asChild>
+          <Link href="/" asChild>
             <TouchableOpacity>
               <Text className="text-blue-600 font-medium text-base">
                 Sign up
@@ -254,11 +253,10 @@ export default function SignIn() {
               <TouchableOpacity
                 onPress={onForgotPasswordPress}
                 disabled={sendingReset || !resetEmail}
-                className={`w-full py-3 rounded-lg ${
-                  sendingReset || !resetEmail
-                    ? "bg-gray-300"
-                    : "bg-blue-600 active:bg-blue-700"
-                }`}
+                className={`w-full py-3 rounded-lg ${sendingReset || !resetEmail
+                  ? "bg-gray-300"
+                  : "bg-blue-600 active:bg-blue-700"
+                  }`}
               >
                 {sendingReset ? (
                   <ActivityIndicator color="white" />

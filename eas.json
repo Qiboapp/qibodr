@@ -17,9 +17,6 @@
       }
     },
     "production": {
-      // "android": {
-      //   "buildType": "apk" // production-ready APK
-      // },
       "autoIncrement": true
     }
   },

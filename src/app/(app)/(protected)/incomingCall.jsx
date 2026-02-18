@@ -25,12 +25,18 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "../../../../FirebaseConfig";
 import { useConsultation } from "../../../hooks/useConsultation";
 import { FontAwesome6, Ionicons } from "@expo/vector-icons";
+import {
+  fetchUserProfile,
+  updateFreeFirstCallForUser,
+} from "../../../utils/fetchUserProfile";
 
 const CustomCallLayout = ({ onHangupCallHandler }) => {
   const call = useCall();
   const { useParticipants, useMicrophoneState, useCameraState } =
     useCallStateHooks();
   const participants = useParticipants();
+
+  const patientId = call?.state?.custom?.patientId;
 
   const { isMute: isMicroPhoneMute } = useMicrophoneState();
   const { isMute: isCameraMute } = useCameraState();
@@ -170,7 +176,7 @@ const CustomCallLayout = ({ onHangupCallHandler }) => {
             }}
           >
             <View>
-              <CallDurationBadge />
+              <CallDurationBadge patientId={patientId} />
             </View>
           </View>
         ) : null}
@@ -311,10 +317,10 @@ const CallInner = () => {
 
     // When the local user joins a call
     const handleJoined = async (e) => {
-      console.log(
-        "event when joining",
-        JSON.stringify(e.call.session, null, 2)
-      );
+      // console.log(
+      //   "event when joining",
+      //   JSON.stringify(e.call.session, null, 2)
+      // );
       try {
         await updateUserCallStatus(doctorId, true);
       } catch (err) {
@@ -332,6 +338,24 @@ const CallInner = () => {
 
         if (e?.call?.session?.participants_count_by_role?.call_member < 2) {
           router.replace("/");
+          return;
+        }
+
+        //IF FREE CALL , NO PRESCRIPTION + NO MONEY
+        const pateintProfile = await fetchUserProfile(patientId);
+
+        // console.log("IS EXHAUSTED:", pateintProfile?.isFirstCallExhausted);
+
+        if (!pateintProfile?.isFirstCallExhausted) {
+          await updateFreeFirstCallForUser(patientId);
+
+          router.replace({
+            pathname: "/",
+            params: {
+              freeCall: "freeCall",
+            },
+          });
+
           return;
         }
 
@@ -354,7 +378,7 @@ const CallInner = () => {
               : Date.now();
             const durationSec = Math.floor((end - start) / 1000);
 
-            console.log("DURATION:", durationSec);
+            // console.log("DURATION:", durationSec);
 
             const consultation = await getConsultationData(consultationId);
             if (consultation) {

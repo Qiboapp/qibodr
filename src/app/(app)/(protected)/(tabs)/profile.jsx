@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Linking,
+  Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../../../zustand/authStore";
@@ -26,6 +27,11 @@ import {
 } from "firebase/firestore";
 import { RefreshControl } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { deleteAccount } from "../../../../utils/accountService";
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+} from "firebase/auth";
 
 const Profile = () => {
   const user = useAuthStore((state) => state.user);
@@ -36,6 +42,7 @@ const Profile = () => {
   const [refreshing, setRefreshing] = useState(false);
   const removeUser = useAuthStore((state) => state.removeUser);
   const [signingOut, setSigningOut] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Memoize user ID to prevent unnecessary re-renders
   const userId = user?.uid;
@@ -262,25 +269,110 @@ const Profile = () => {
 
     try {
       if (currentUserId && !!user.isAvailable) {
-        // Update the isAvailable flag to false before signing out
-        const userRef = doc(db, "users", currentUserId);
-        await updateDoc(userRef, {
-          isAvailable: false,
-          isOnCall: false,
-          lastOnline: serverTimestamp(),
-        });
-        console.log("✅ User availability set to false before sign out");
+        try {
+          // Update the isAvailable flag to false before signing out
+          const userRef = doc(db, "users", currentUserId);
+          await updateDoc(userRef, {
+            isAvailable: false,
+            isOnCall: false,
+            lastOnline: serverTimestamp(),
+          });
+          console.log("✅ User availability set to false before sign out");
+        } catch (updateError) {
+          // Ignore error if document doesn't exist (e.g., after account deletion)
+          if (updateError.code !== 'not-found') {
+            console.error("Error updating user availability:", updateError);
+          }
+        }
       }
 
       // Now sign out
       await auth.signOut();
-      removeUser();
+      await removeUser();
     } catch (error) {
       console.error("Error signing out:", error);
     } finally {
       setSigningOut(false);
     }
   }, [userId]);
+
+  const handleDeleteAccount = useCallback(async () => {
+    // First confirmation
+    Alert.alert(
+      "Delete Account",
+      "Are you sure you want to delete your account? This action cannot be undone.",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Continue",
+          style: "destructive",
+          onPress: () => {
+            // Second confirmation (final warning)
+            Alert.alert(
+              "⚠️ Final Warning",
+              "This will permanently delete:\n\n• Your account and profile\n• All your data\n• Your consultation history\n• Your Stream Chat account\n\nThis action is IRREVERSIBLE. Are you absolutely sure?",
+              [
+                {
+                  text: "Cancel",
+                  style: "cancel",
+                },
+                {
+                  text: "Delete Permanently",
+                  style: "destructive",
+                  onPress: async () => {
+                    setDeletingAccount(true);
+                    try {
+                      // Call Cloud Function to delete account
+                      console.log("🗑️ Initiating account deletion...");
+                      const result = await deleteAccount();
+
+                      console.log("✅ Account deleted successfully:", result);
+
+                      // Clear local state
+                      await auth.signOut();
+                      await removeUser();
+
+                      // router.replace("/")
+
+                      // Show success message
+                      Alert.alert(
+                        "Account Deleted",
+                        "Your account has been permanently deleted.",
+                        [
+                          {
+                            text: "OK",
+                            // onPress: () => {
+                            //   // Navigate to welcome screen
+                            //   router.replace("/");
+                            // },
+                          },
+                        ]
+                      );
+                    } catch (error) {
+                      console.error("❌ Error deleting account:", error);
+
+                      // Show error message
+                      Alert.alert(
+                        "Deletion Failed",
+                        error.message || "Failed to delete account. Please try again or contact support.",
+                        [{ text: "OK" }]
+                      );
+                    } finally {
+
+                      setDeletingAccount(false);
+                    }
+                  },
+                },
+              ]
+            );
+          },
+        },
+      ]
+    );
+  }, [removeUser]);
 
   // Early return for loading state
   if (!userId) {
@@ -462,6 +554,23 @@ const Profile = () => {
                 {signingOut ? "Logging Out..." : "Logout"}
               </Text>
             </TouchableOpacity>
+          </View>
+
+          {/* Delete Account Button */}
+          <View style={styles.deleteAccountContainer}>
+            <TouchableOpacity
+              style={styles.deleteAccountButton}
+              onPress={handleDeleteAccount}
+              disabled={deletingAccount}
+            >
+              <Ionicons name="trash-outline" size={20} color="#dc2626" />
+              <Text style={styles.deleteAccountText}>
+                {deletingAccount ? "Deleting Account..." : "Delete Account"}
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.deleteAccountWarning}>
+              ⚠️ This action is permanent and cannot be undone
+            </Text>
           </View>
 
           <View className="h-[100px]" />
@@ -678,10 +787,32 @@ const styles = {
   },
   logoutContainer: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
+    paddingBottom: 20,
     marginTop: 20,
   },
   logoutButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#1f1f1fff",
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    // borderWidth: 1,
+    // borderColor: "#fecaca",
+  },
+  logoutText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#fff",
+    marginLeft: 8,
+  },
+  deleteAccountContainer: {
+    paddingHorizontal: 20,
+    paddingBottom: 40,
+    marginTop: 20,
+  },
+  deleteAccountButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -689,14 +820,21 @@ const styles = {
     paddingVertical: 16,
     paddingHorizontal: 24,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#fecaca",
+    borderWidth: 2,
+    borderColor: "#dc2626",
   },
-  logoutText: {
+  deleteAccountText: {
     fontSize: 16,
-    fontWeight: "600",
-    color: "#ef4444",
+    fontWeight: "700",
+    color: "#dc2626",
     marginLeft: 8,
+  },
+  deleteAccountWarning: {
+    fontSize: 12,
+    color: "#dc2626",
+    textAlign: "center",
+    marginTop: 8,
+    fontWeight: "500",
   },
 };
 

@@ -13,7 +13,7 @@ export function setPushConfig() {
   StreamVideoRN.setPushConfig({
     isExpo: true,
     ios: {
-      pushProviderName: __DEV__ ? "apn-video-staging" : "apn-video-production",
+      pushProviderName: "Qibo_Partner_IOS",
     },
     android: {
       smallIcon: "ic_launcher",

@@ -1,7 +1,7 @@
 import { View, Text, TouchableOpacity, Animated, Easing } from "react-native";
 import React, { useState, useEffect, useRef } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Link, router } from "expo-router";
+import { Link, router, useLocalSearchParams } from "expo-router";
 import { doc, updateDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { db } from "../../../../../FirebaseConfig";
 import { useAuthStore } from "../../../../zustand/authStore";
@@ -9,6 +9,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNotification } from "../../../../context/NotificationContext";
 import { ScrollView } from "react-native";
 import PrescriptionScreen from "../prescription";
+import { useBottomSheet } from "../../../../context/BottomSheetContext";
+import FreeCallBottomSheet from "../../../components/FreeCallBottomSheet";
 
 const index = () => {
   // const { error, expoPushToken, notification } = useNotification();
@@ -17,10 +19,15 @@ const index = () => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
+  // console.log("USERID:", user?.uid);
+
+  const { freeCall } = useLocalSearchParams();
   // Animation values
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const toggleAnim = useRef(new Animated.Value(0)).current;
+
+  const { openBottomSheet, closeBottomSheet } = useBottomSheet();
 
   // Fetch initial availability status and listen for real-time updates
   useEffect(() => {
@@ -139,6 +146,20 @@ const index = () => {
   // }
 
   // console.log(JSON.stringify(notification, null, 2))
+
+  const freeCallBottomSheet = () => {
+    openBottomSheet(
+      <FreeCallBottomSheet closeBottomSheet={closeBottomSheet} />,
+      ["40%"],
+      "FREE_CALL_BS"
+    );
+  };
+
+  useEffect(() => {
+    if (freeCall === "freeCall") {
+      freeCallBottomSheet();
+    }
+  }, [freeCall]);
 
   return (
     <SafeAreaView className="flex-1 bg-white">
